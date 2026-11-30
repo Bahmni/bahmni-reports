@@ -11,6 +11,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletResponse;
 
@@ -149,6 +150,22 @@ public class ContentDispositionTest {
         assertNull(resource);
         assertEquals(404, response.getStatus());
         assertEquals("Report not found", response.getErrorMessage());
+        assertNull(response.getHeader("Content-Disposition"));
+        verify(reportsScheduler, never()).getFilePath(any());
+    }
+
+    // A database failure during the lookup used to escape the endpoint as a generic 500.
+    @Test
+    public void downloadWhenLookupFailsReturnsServiceUnavailable() throws IOException {
+        ReportsScheduler reportsScheduler = mock(ReportsScheduler.class);
+        when(reportsScheduler.getReportById("id-1")).thenThrow(new DataAccessResourceFailureException("db down"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        ResponseEntity<FileSystemResource> resource = controllerFor(reportsScheduler).getScheduledReport("id-1", response);
+
+        assertNull(resource);
+        assertEquals(503, response.getStatus());
+        assertEquals("Report lookup failed, please try again later", response.getErrorMessage());
         assertNull(response.getHeader("Content-Disposition"));
         verify(reportsScheduler, never()).getFilePath(any());
     }

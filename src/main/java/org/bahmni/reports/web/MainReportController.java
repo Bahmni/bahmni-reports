@@ -16,6 +16,7 @@ import org.bahmni.webclients.WebClientsException;
 import org.quartz.SchedulerException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -107,9 +108,10 @@ public class MainReportController {
     @RequestMapping(value = "/download/{id}", method = RequestMethod.GET)
     @ResponseBody
     public ResponseEntity<FileSystemResource> getScheduledReport(@PathVariable("id") String id, HttpServletResponse httpServletResponse) {
-        ScheduledReport scheduledReport = reportsScheduler.getReportById(id);
+        ScheduledReport scheduledReport;
         String filePath;
         try {
+            scheduledReport = reportsScheduler.getReportById(id);
             if (scheduledReport == null) {
                 httpServletResponse.sendError(HttpServletResponse.SC_NOT_FOUND, "Report not found");
                 return null;
@@ -129,6 +131,15 @@ public class MainReportController {
                         "Report file is missing on the server");
                 return null;
             }
+        } catch (DataAccessException e) {
+            logger.error("Looking up report {} failed", LogSanitizer.sanitize(id), e);
+            try {
+                httpServletResponse.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+                        "Report lookup failed, please try again later");
+            } catch (IOException ioException) {
+                logger.error("Sending error response failed", ioException);
+            }
+            return null;
         } catch (IOException e) {
             logger.error("Sending error response failed", e);
             return null;
