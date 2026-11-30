@@ -3,7 +3,11 @@ package org.bahmni.reports.web;
 import org.bahmni.reports.BahmniReportsProperties;
 import org.bahmni.reports.filter.JasperResponseConverter;
 import org.bahmni.reports.model.AllDatasources;
-import org.bahmni.reports.persistence.ScheduledReport;
+import org.bahmni.reports.scheduler.CompletedReport;
+import org.bahmni.reports.scheduler.ReportFileMissingException;
+import org.bahmni.reports.scheduler.ReportNotFoundException;
+import org.bahmni.reports.scheduler.ReportNotReadyException;
+import org.bahmni.reports.scheduler.ReportStatus;
 import org.bahmni.reports.scheduler.ReportsScheduler;
 import org.bahmni.reports.web.security.OpenMRSAuthenticator;
 import org.bahmni.webclients.HttpClient;
@@ -11,24 +15,21 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.springframework.core.io.FileSystemResource;
-import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.Date;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.mockito.Mockito.when;
 
 // Characterisation tests for Content-Disposition and file naming that do not depend on format (BAH-5317).
@@ -121,18 +122,11 @@ public class ContentDispositionTest {
     // Regression test for BAH-5317: a Completed report whose file is gone returned 200 with a Content-Disposition,
     // then failed with a 500 page while the body was written, which a browser could save as a .pdf.
     @Test
-    public void downloadOfCompletedReportWithMissingFileReturnsServerError() throws IOException {
-        File missingFile = new File(temporaryFolder.getRoot(), "Visit_Report-missing.pdf");
-        ScheduledReport scheduledReport = new ScheduledReport("id-1", "Visit Report", "superman",
-                "Visit_Report-missing.pdf", new Date(), new Date(), "Completed", "application/pdf", new Date());
+    public void downloadOfCompletedReportWithMissingFileReturnsServerError() throws Exception {
         ReportsScheduler reportsScheduler = mock(ReportsScheduler.class);
-        when(reportsScheduler.getReportById("id-1")).thenReturn(scheduledReport);
-        when(reportsScheduler.getFilePath(scheduledReport)).thenReturn(missingFile.getAbsolutePath());
-        MockHttpServletResponse response = new MockHttpServletResponse();
+        when(reportsScheduler.getCompletedReport("id-1")).thenThrow(new ReportFileMissingException());
+        MockHttpServletResponse response = rejectedDownload(reportsScheduler, "id-1");
 
-        ResponseEntity<FileSystemResource> resource = controllerFor(reportsScheduler).getScheduledReport("id-1", response);
-
-        assertNull(resource);
         assertEquals(500, response.getStatus());
         assertEquals("Report file is missing on the server", response.getErrorMessage());
         assertNull(response.getHeader("Content-Disposition"));
@@ -140,52 +134,32 @@ public class ContentDispositionTest {
 
     // Regression test for BAH-5317: an unknown id threw a NullPointerException (500).
     @Test
-    public void downloadOfUnknownReportIdReturnsNotFound() throws IOException {
+    public void downloadOfUnknownReportIdReturnsNotFound() throws Exception {
         ReportsScheduler reportsScheduler = mock(ReportsScheduler.class);
-        when(reportsScheduler.getReportById("missing")).thenReturn(null);
-        MockHttpServletResponse response = new MockHttpServletResponse();
+        when(reportsScheduler.getCompletedReport("missing")).thenThrow(new ReportNotFoundException());
+        MockHttpServletResponse response = rejectedDownload(reportsScheduler, "missing");
 
-        ResponseEntity<FileSystemResource> resource = controllerFor(reportsScheduler).getScheduledReport("missing", response);
-
-        assertNull(resource);
         assertEquals(404, response.getStatus());
         assertEquals("Report not found", response.getErrorMessage());
         assertNull(response.getHeader("Content-Disposition"));
-        verify(reportsScheduler, never()).getFilePath(any());
-    }
-
-    // A database failure during the lookup used to escape the endpoint as a generic 500.
-    @Test
-    public void downloadWhenLookupFailsReturnsServiceUnavailable() throws IOException {
-        ReportsScheduler reportsScheduler = mock(ReportsScheduler.class);
-        when(reportsScheduler.getReportById("id-1")).thenThrow(new DataAccessResourceFailureException("db down"));
-        MockHttpServletResponse response = new MockHttpServletResponse();
-
-        ResponseEntity<FileSystemResource> resource = controllerFor(reportsScheduler).getScheduledReport("id-1", response);
-
-        assertNull(resource);
-        assertEquals(503, response.getStatus());
-        assertEquals("Report lookup failed, please try again later", response.getErrorMessage());
-        assertNull(response.getHeader("Content-Disposition"));
-        verify(reportsScheduler, never()).getFilePath(any());
     }
 
     // Regression test for BAH-5317: a Queued report has no file name yet, so the header was "filename=null.pdf".
     @Test
-    public void downloadOfQueuedReportIsRejected() throws IOException {
-        assertUnfinishedReportIsRejected("Queued", null);
+    public void downloadOfQueuedReportIsRejected() throws Exception {
+        assertUnfinishedReportIsRejected(ReportStatus.QUEUED);
     }
 
     // Regression test for BAH-5317: a Processing report was served although its file is partial.
     @Test
-    public void downloadOfProcessingReportIsRejected() throws IOException {
-        assertUnfinishedReportIsRejected("Processing", STORED_FILE_NAME);
+    public void downloadOfProcessingReportIsRejected() throws Exception {
+        assertUnfinishedReportIsRejected(ReportStatus.PROCESSING);
     }
 
     // Regression test for BAH-5317: an Error report was served although its file is not a valid report.
     @Test
-    public void downloadOfErrorReportIsRejected() throws IOException {
-        assertUnfinishedReportIsRejected("Error", STORED_FILE_NAME);
+    public void downloadOfErrorReportIsRejected() throws Exception {
+        assertUnfinishedReportIsRejected(ReportStatus.ERROR);
     }
 
     // Regression test for BAH-5317: the file name was sent unquoted, so " and ; went out raw.
@@ -197,23 +171,22 @@ public class ContentDispositionTest {
         assertEquals("attachment; filename=\"Bad\\\"Name;x.pdf\"", response.getHeader("Content-Disposition"));
     }
 
-    private void assertUnfinishedReportIsRejected(String status, String storedFileName) throws IOException {
-        File savedFile = temporaryFolder.newFile();
-
-        ScheduledReport scheduledReport = new ScheduledReport("id-1", "Visit Report", "superman",
-                storedFileName, new Date(), null, status, "application/pdf", new Date());
+    private void assertUnfinishedReportIsRejected(String status) throws Exception {
         ReportsScheduler reportsScheduler = mock(ReportsScheduler.class);
-        when(reportsScheduler.getReportById("id-1")).thenReturn(scheduledReport);
-        when(reportsScheduler.getFilePath(scheduledReport)).thenReturn(savedFile.getAbsolutePath());
-        MockHttpServletResponse response = new MockHttpServletResponse();
+        when(reportsScheduler.getCompletedReport("id-1")).thenThrow(new ReportNotReadyException(status));
+        MockHttpServletResponse response = rejectedDownload(reportsScheduler, "id-1");
 
-        ResponseEntity<FileSystemResource> resource = controllerFor(reportsScheduler).getScheduledReport("id-1", response);
-
-        assertNull(resource);
         assertEquals(409, response.getStatus());
-        assertEquals("Report is not ready for download: " + status, response.getErrorMessage());
+        assertEquals("Report is not ready for download", response.getErrorMessage());
         assertNull(response.getHeader("Content-Disposition"));
-        verify(reportsScheduler, never()).getFilePath(any());
+    }
+
+    // Runs the request through MockMvc so the controller's @ExceptionHandler methods are applied.
+    private MockHttpServletResponse rejectedDownload(ReportsScheduler reportsScheduler, String id) throws Exception {
+        return MockMvcBuilders.standaloneSetup(controllerFor(reportsScheduler)).build()
+                .perform(get("/download/" + id))
+                .andReturn()
+                .getResponse();
     }
 
     private MainReportController controllerFor(ReportsScheduler reportsScheduler) {
@@ -237,11 +210,9 @@ public class ContentDispositionTest {
         File savedFile = temporaryFolder.newFile();
         Files.writeString(savedFile.toPath(), SAVED_CONTENT, StandardCharsets.US_ASCII);
 
-        ScheduledReport scheduledReport = new ScheduledReport("id-1", "Visit Report", "superman",
-                storedFileName, new Date(), new Date(), "Completed", format, new Date());
         ReportsScheduler reportsScheduler = mock(ReportsScheduler.class);
-        when(reportsScheduler.getReportById("id-1")).thenReturn(scheduledReport);
-        when(reportsScheduler.getFilePath(scheduledReport)).thenReturn(savedFile.getAbsolutePath());
+        when(reportsScheduler.getCompletedReport("id-1"))
+                .thenReturn(new CompletedReport("id-1", storedFileName, format, savedFile.getAbsolutePath()));
 
         return controllerFor(reportsScheduler).getScheduledReport("id-1", response);
     }

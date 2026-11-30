@@ -3,7 +3,7 @@ package org.bahmni.reports.web;
 import org.bahmni.reports.BahmniReportsProperties;
 import org.bahmni.reports.filter.JasperResponseConverter;
 import org.bahmni.reports.model.AllDatasources;
-import org.bahmni.reports.persistence.ScheduledReport;
+import org.bahmni.reports.scheduler.CompletedReport;
 import org.bahmni.reports.scheduler.ReportsJob;
 import org.bahmni.reports.scheduler.ReportsScheduler;
 import org.bahmni.reports.web.security.OpenMRSAuthenticator;
@@ -22,7 +22,6 @@ import java.io.File;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Date;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -82,11 +81,9 @@ public class ContentDispositionFormatTest {
         String storedFileName = generateStoredFileName("Visit Report");
         File savedFile = temporaryFolder.newFile();
 
-        ScheduledReport scheduledReport = new ScheduledReport("id-1", "Visit Report", "superman",
-                storedFileName, new Date(), new Date(), "Completed", responseType, new Date());
         ReportsScheduler reportsScheduler = mock(ReportsScheduler.class);
-        when(reportsScheduler.getReportById("id-1")).thenReturn(scheduledReport);
-        when(reportsScheduler.getFilePath(scheduledReport)).thenReturn(savedFile.getAbsolutePath());
+        when(reportsScheduler.getCompletedReport("id-1"))
+                .thenReturn(new CompletedReport("id-1", storedFileName, responseType, savedFile.getAbsolutePath()));
 
         MainReportController controller = new MainReportController(new JasperResponseConverter(),
                 mock(BahmniReportsProperties.class), mock(AllDatasources.class), mock(HttpClient.class),
@@ -101,11 +98,10 @@ public class ContentDispositionFormatTest {
     // servlet response back to Spring (BAH-5317).
     @Test
     public void scheduledReportDownloadEntityCarriesContentType() throws Exception {
-        ScheduledReport scheduledReport = new ScheduledReport("id-1", "Visit Report", "superman",
-                generateStoredFileName("Visit Report"), new Date(), new Date(), "Completed", responseType, new Date());
         ReportsScheduler reportsScheduler = mock(ReportsScheduler.class);
-        when(reportsScheduler.getReportById("id-1")).thenReturn(scheduledReport);
-        when(reportsScheduler.getFilePath(scheduledReport)).thenReturn(temporaryFolder.newFile().getAbsolutePath());
+        when(reportsScheduler.getCompletedReport("id-1"))
+                .thenReturn(new CompletedReport("id-1", generateStoredFileName("Visit Report"), responseType,
+                        temporaryFolder.newFile().getAbsolutePath()));
 
         MainReportController controller = new MainReportController(new JasperResponseConverter(),
                 mock(BahmniReportsProperties.class), mock(AllDatasources.class), mock(HttpClient.class),

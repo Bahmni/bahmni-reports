@@ -5,6 +5,7 @@ import org.apache.logging.log4j.Logger;
 import org.bahmni.reports.BahmniReportsProperties;
 import org.bahmni.reports.persistence.ScheduledReport;
 import org.bahmni.reports.persistence.ScheduledReportRepository;
+import org.bahmni.reports.util.LogSanitizer;
 import org.bahmni.reports.web.ReportParams;
 import org.quartz.JobDetail;
 import org.quartz.JobKey;
@@ -105,8 +106,31 @@ public class ReportsScheduler {
         return bahmniReportsProperties.getReportsSaveDirectory() + File.separator + scheduledReport.getFileName();
     }
 
-    public ScheduledReport getReportById(String id) {
-        return scheduledReportRepository.findScheduledReportById(id);
+    /**
+     * Returns the report with {@code id} as a {@link CompletedReport}, if it can be downloaded.
+     *
+     * @throws ReportNotFoundException if no report has that id
+     * @throws ReportNotReadyException if the report is not Completed
+     * @throws ReportFileMissingException if the report is Completed but its file is not on the server
+     */
+    public CompletedReport getCompletedReport(String id) {
+        ScheduledReport scheduledReport = scheduledReportRepository.findScheduledReportById(id);
+        if (scheduledReport == null) {
+            throw new ReportNotFoundException();
+        }
+        if (!COMPLETED.equals(scheduledReport.getStatus())) {
+            throw new ReportNotReadyException(scheduledReport.getStatus());
+        }
+        String filePath = getFilePath(scheduledReport);
+        // Known limitation: /delete and the cleanup job can remove the file after this check and before the
+        // controller writes the body. This check narrows that window but does not close it.
+        if (!new File(filePath).isFile()) {
+            logger.error("Completed report {} has no file on the server at {}",
+                    LogSanitizer.sanitize(id), LogSanitizer.sanitize(filePath));
+            throw new ReportFileMissingException();
+        }
+        return new CompletedReport(scheduledReport.getId(), scheduledReport.getFileName(),
+                scheduledReport.getFormat(), filePath);
     }
 
     public void deleteScheduledReport(String id) throws SchedulerException {
