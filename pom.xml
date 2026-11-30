@@ -337,7 +337,13 @@
              only to run getReport() through a real servlet container in a test, because
              MockHttpServletResponse.sendError() commits the response synchronously while the real
              Response.sendError() only marks it suspended, so a real container is the only way to
-             observe what actually reaches an HTTP client. -->
+             observe what actually reaches an HTTP client.
+             This version of tomcat-embed-core bundles its own compiled javax.servlet.* classes
+             rather than depending on a separate servlet-api artifact, alongside this project's own
+             javax.servlet-api:4.0.1 (provided scope) below. `mvn dependency:tree` shows no
+             coordinate-level conflict and the full suite passes, so this is not currently a
+             problem, but it is a latent classpath-order risk if tomcat-embed-core is ever
+             upgraded to a version whose bundled servlet classes diverge further from 4.0.1. -->
         <dependency>
             <groupId>org.apache.tomcat.embed</groupId>
             <artifactId>tomcat-embed-core</artifactId>
