@@ -39,8 +39,8 @@ import static org.junit.Assert.assertTrue;
 
 /*
  * Exercises JasperResponseConverter directly, without Spring or a database. The report builders
- * are real DynamicReports builders, so the assertions cover the actual export path (including
- * the OpenPDF PDF backend and the embedded default font in dynamicreports-defaults.xml).
+ * are real DynamicReports builders, so the assertions cover the actual export path, including the
+ * OpenPDF PDF backend.
  */
 public class JasperResponseConverterTest {
 
@@ -49,7 +49,6 @@ public class JasperResponseConverterTest {
     private static final String APPLICATION_VND_MS_EXCEL_CUSTOM = "application/vnd.ms-excel-custom";
     private static final String TEXT_HTML = "text/html";
     private static final String TEXT_CSV = "text/csv";
-    private static final String UNICODE_MARKER = "unicode-marker";
 
     @Rule
     public final TemporaryFolder temporaryFolder = new TemporaryFolder();
@@ -164,26 +163,6 @@ public class JasperResponseConverterTest {
         assertTrue(extractText(pdf).contains("Empty report header"));
     }
 
-    @Test
-    public void nonLatinContentShouldRenderWithEmbeddedFont() throws Exception {
-        List<ReportRow> rows = new ArrayList<ReportRow>();
-        rows.add(new ReportRow(UNICODE_MARKER + " Журнал Ω مرحبا नमस्ते 中文 שלום"));
-
-        JasperReportBuilder unicode = report()
-                .columns(col.column("مرحبا", "name", type.stringType()))
-                .title(cmp.text("Журнал Ω 中文").setStyle(stl.style().bold()));
-        unicode.setDataSource(rows);
-
-        String text = extractText(convert(responseTypeParams(APPLICATION_PDF), concatenate(unicode)));
-
-        assertTrue(text.contains("Журнал"));
-        assertTrue(text.contains("Ω"));
-        assertTrue("Arabic glyphs should be present, not dropped", containsArabicGlyph(text));
-        assertTrue("Devanagari glyphs should be present, not dropped", text.contains("नमस्ते"));
-        assertTrue("CJK glyphs should be present, not dropped", text.contains("中文"));
-        assertTrue("Hebrew glyphs should be present, not dropped", containsHebrewGlyph(text));
-    }
-
     private JasperReportBuilder reportWith(String marker, String columnTitle) {
         List<ReportRow> rows = new ArrayList<ReportRow>();
         rows.add(new ReportRow(marker));
@@ -239,21 +218,6 @@ public class JasperResponseConverterTest {
             }
             return text.toString();
         }
-    }
-
-    private boolean containsArabicGlyph(String text) {
-        return text.codePoints().anyMatch(codePoint -> {
-            Character.UnicodeBlock block = Character.UnicodeBlock.of(codePoint);
-            return block == Character.UnicodeBlock.ARABIC
-                    || block == Character.UnicodeBlock.ARABIC_SUPPLEMENT
-                    || block == Character.UnicodeBlock.ARABIC_PRESENTATION_FORMS_A
-                    || block == Character.UnicodeBlock.ARABIC_PRESENTATION_FORMS_B;
-        });
-    }
-
-    private boolean containsHebrewGlyph(String text) {
-        return text.codePoints().anyMatch(
-                codePoint -> Character.UnicodeBlock.of(codePoint) == Character.UnicodeBlock.HEBREW);
     }
 
     private boolean workbookContains(Workbook workbook, String marker) {
