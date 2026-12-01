@@ -26,12 +26,12 @@ import java.util.Optional;
 public class JasperResponseConverter {
 
     private static final Logger logger = LogManager.getLogger(JasperResponseConverter.class);
-    static final String TEXT_HTML = "text/html";
-    static final String APPLICATION_VND_MS_EXCEL = "application/vnd.ms-excel";
-    static final String APPLICATION_VND_MS_EXCEL_CUSTOM = "application/vnd.ms-excel-custom";
-    static final String APPLICATION_VND_OPENXML_SPREADSHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    static final String APPLICATION_PDF = "application/pdf";
-    static final String TEXT_CSV = "text/csv";
+    private static final String TEXT_HTML = "text/html";
+    private static final String APPLICATION_VND_MS_EXCEL = "application/vnd.ms-excel";
+    private static final String APPLICATION_VND_MS_EXCEL_CUSTOM = "application/vnd.ms-excel-custom";
+    private static final String APPLICATION_VND_OPENXML_SPREADSHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private static final String APPLICATION_PDF = "application/pdf";
+    private static final String TEXT_CSV = "text/csv";
     static final String APPLICATION_VND_OASIS_OPENDOCUMENT_SPREADSHEET = "application/vnd.oasis.opendocument.spreadsheet";
     private static final String EX_INVALID_MACRO_TEMPLATE = "Invalid Template";
 
@@ -96,8 +96,8 @@ public class JasperResponseConverter {
      * without an extension. Passing a name that already ends with the extension produces a doubled
      * extension (for example {@code report.pdf.pdf}).
      *
-     * <p>Formats without a matching case (for example {@code text/html}, or an unknown type) set no
-     * Content-Disposition header. HTML only gets its Content-Type.
+     * <p>HTML is matched but is not an attachment, so it gets a Content-Type but no Content-Disposition.
+     * An unrecognised {@code responseType} matches nothing and gets neither header.
      *
      * @param responseType the MIME type of the response, one of the constants in this class, such as
      *                     {@code application/pdf}. Selects the Content-Type and the extension to append.
