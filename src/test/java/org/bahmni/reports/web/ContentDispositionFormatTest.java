@@ -4,7 +4,6 @@ import org.bahmni.reports.BahmniReportsProperties;
 import org.bahmni.reports.filter.JasperResponseConverter;
 import org.bahmni.reports.model.AllDatasources;
 import org.bahmni.reports.scheduler.CompletedReport;
-import org.bahmni.reports.scheduler.ReportsJob;
 import org.bahmni.reports.scheduler.ReportsScheduler;
 import org.bahmni.reports.web.security.OpenMRSAuthenticator;
 import org.bahmni.webclients.HttpClient;
@@ -19,13 +18,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.io.File;
-import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Collection;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -68,17 +64,8 @@ public class ContentDispositionFormatTest {
     }
 
     @Test
-    public void storedFileNameHasSingleExtensionAndNoSpacesOrSlashes() throws Exception {
-        String storedFileName = generateStoredFileName("Visit Report/Summary");
-        assertTrue(storedFileName, storedFileName.endsWith(extension));
-        assertFalse(storedFileName, storedFileName.endsWith(extension + extension));
-        assertTrue(storedFileName, storedFileName.startsWith("Visit_Report_Summary-"));
-        assertFalse(storedFileName, storedFileName.contains(" ") || storedFileName.contains("/"));
-    }
-
-    @Test
     public void downloadHeaderNamesStoredFileWithSingleExtension() throws Exception {
-        String storedFileName = generateStoredFileName("Visit Report");
+        String storedFileName = fixtureStoredFileName();
         File savedFile = temporaryFolder.newFile();
 
         ReportsScheduler reportsScheduler = mock(ReportsScheduler.class);
@@ -100,7 +87,7 @@ public class ContentDispositionFormatTest {
     public void scheduledReportDownloadEntityCarriesContentType() throws Exception {
         ReportsScheduler reportsScheduler = mock(ReportsScheduler.class);
         when(reportsScheduler.getCompletedReport("id-1"))
-                .thenReturn(new CompletedReport("id-1", generateStoredFileName("Visit Report"), responseType,
+                .thenReturn(new CompletedReport("id-1", fixtureStoredFileName(), responseType,
                         temporaryFolder.newFile().getAbsolutePath()));
 
         MainReportController controller = new MainReportController(new JasperResponseConverter(),
@@ -114,15 +101,9 @@ public class ContentDispositionFormatTest {
         assertEquals(expected, entity.getHeaders().getContentType().toString());
     }
 
-    // ReportsJob.generateFileName() is private; it is the only place the stored name is built.
-    private String generateStoredFileName(String reportName) throws Exception {
-        ReportParams reportParams = new ReportParams();
-        reportParams.setName(reportName);
-        reportParams.setResponseType(responseType);
-        ReportsJob job = new ReportsJob();
-        job.setReportParams(reportParams);
-        Method generateFileName = ReportsJob.class.getDeclaredMethod("generateFileName");
-        generateFileName.setAccessible(true);
-        return (String) generateFileName.invoke(job);
+    // A stored name in the shape ReportsJob produces, fixed here so the download tests do not depend on the
+    // naming code. The naming itself is tested in ReportsJobTest.
+    private String fixtureStoredFileName() {
+        return "Visit_Report-2026-11-20_08:38:27.841_UTC" + extension;
     }
 }

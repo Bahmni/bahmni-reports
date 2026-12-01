@@ -78,7 +78,7 @@ public class ReportsJob implements Job {
         }
     }
 
-    private String generateFileName() throws UnsupportedEncodingException {
+    String generateFileName() throws UnsupportedEncodingException {
         Date date = new Date();
         String fileCreationDate = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS z").format(date);
         String fileName = reportParams.getName() + "-" +
