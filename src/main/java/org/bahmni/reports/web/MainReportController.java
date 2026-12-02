@@ -6,6 +6,10 @@ import org.bahmni.reports.BahmniReportsProperties;
 import org.bahmni.reports.filter.JasperResponseConverter;
 import org.bahmni.reports.model.AllDatasources;
 import org.bahmni.reports.persistence.ScheduledReport;
+import org.bahmni.reports.scheduler.CompletedReport;
+import org.bahmni.reports.scheduler.ReportFileMissingException;
+import org.bahmni.reports.scheduler.ReportNotFoundException;
+import org.bahmni.reports.scheduler.ReportNotReadyException;
 import org.bahmni.reports.scheduler.ReportsScheduler;
 import org.bahmni.reports.web.security.OpenMRSAuthenticator;
 import org.bahmni.reports.web.security.ReportAuthorization;
@@ -14,6 +18,10 @@ import org.bahmni.webclients.WebClientsException;
 import org.quartz.SchedulerException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
@@ -101,10 +109,47 @@ public class MainReportController {
 
     @RequestMapping(value = "/download/{id}", method = RequestMethod.GET)
     @ResponseBody
-    public FileSystemResource getScheduledReport(@PathVariable("id") String id, HttpServletResponse httpServletResponse) {
-        ScheduledReport scheduledReport = reportsScheduler.getReportById(id);
-        converter.applyHttpHeaders(scheduledReport.getFormat(), httpServletResponse, scheduledReport.getFileName());
-        return new FileSystemResource(reportsScheduler.getFilePath(scheduledReport));
+    public ResponseEntity<FileSystemResource> getScheduledReport(@PathVariable("id") String id, HttpServletResponse httpServletResponse) {
+        // A missing or unready report throws one of the exceptions handled below, which turn into the error response. This happens before any header is set, so a failed download
+        // never sends Content-Disposition.
+        CompletedReport completedReport = reportsScheduler.getCompletedReport(id);
+        // The stored file name already has the extension; applyHttpHeaders adds it again.
+        String downloadName = JasperResponseConverter.stripFileExtension(completedReport.fileName(),
+                completedReport.format());
+        converter.applyHttpHeaders(completedReport.format(), httpServletResponse, downloadName);
+        // Content-Type goes in the ResponseEntity, not only on the servlet response: Tomcat's getHeader()
+        // does not return a Content-Type set with setContentType(), so Spring would negotiate its own.
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        String contentType = JasperResponseConverter.getContentType(completedReport.format());
+        if (contentType != null) {
+            response.contentType(MediaType.parseMediaType(contentType));
+        }
+        return response.body(new FileSystemResource(completedReport.filePath()));
+    }
+
+    // Applies to every endpoint in this controller. Exceptions that an endpoint catches itself,
+    // such as the privilege check in /report, do not reach this handler.
+    @ExceptionHandler(ReportNotFoundException.class)
+    public void handleReportNotFound(ReportNotFoundException e, HttpServletResponse response) throws IOException {
+        response.sendError(HttpServletResponse.SC_NOT_FOUND, "Report not found");
+    }
+
+    @ExceptionHandler(ReportNotReadyException.class)
+    public void handleReportNotReady(ReportNotReadyException e, HttpServletResponse response) throws IOException {
+        response.sendError(HttpServletResponse.SC_CONFLICT, "Report is not ready for download");
+    }
+
+    @ExceptionHandler(ReportFileMissingException.class)
+    public void handleReportFileMissing(ReportFileMissingException e, HttpServletResponse response) throws IOException {
+        response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Report file is missing on the server");
+    }
+
+    // Applies to every endpoint in this controller that does not catch database errors itself, so those
+    // now return 503 instead of the default 500.
+    @ExceptionHandler(DataAccessException.class)
+    public void handleDataAccessException(DataAccessException e, HttpServletResponse response) throws IOException {
+        logger.error("Database access failed", e);
+        response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Database is unavailable, please try again later");
     }
 
     @RequestMapping(value = "/delete/{id}", method = RequestMethod.GET)

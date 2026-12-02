@@ -134,4 +134,47 @@ public class MainReportControllerTest {
         verify(converter).applyHttpHeaders(anyString(), any(HttpServletResponse.class), anyString());
         assertEquals(HttpServletResponse.SC_OK, response.getStatus());
     }
+
+    // Regression test for BAH-5317: /report shares applyHttpHeaders with /download, so its headers must match the
+    // real converter's output, not only the mocked call above.
+    @Test
+    public void reportSetsContentDispositionAndContentTypeOfRequestedFormat() throws Exception {
+        assertReportHeaders("application/vnd.ms-excel", "Visit Report",
+                "attachment; filename=\"Visit Report.xlsx\"",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    }
+
+    @Test
+    public void reportSetsContentDispositionForPdf() throws Exception {
+        assertReportHeaders("application/pdf", "Visit Report",
+                "attachment; filename=\"Visit Report.pdf\"", "application/pdf");
+    }
+
+    private void assertReportHeaders(String responseType, String name, String expectedDisposition,
+                                     String expectedContentType) throws Exception {
+        controller = new MainReportController(new JasperResponseConverter(), bahmniReportsProperties, allDatasources,
+                httpClient, reportsScheduler, openMRSAuthenticator);
+        mockCookie();
+
+        when(openMRSAuthenticator.callOpenMRS(SESSION_ID)).thenReturn(ResponseEntity.ok(new Privileges()));
+
+        Report report = mock(Report.class);
+        when(report.getRequiredPrivilege()).thenReturn(null);
+
+        ReportParams reportParams = new ReportParams();
+        reportParams.setName(name);
+        reportParams.setResponseType(responseType);
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        try (MockedStatic<Reports> reports = mockStatic(Reports.class);
+             MockedConstruction<ReportGenerator> ignored = mockConstruction(ReportGenerator.class)) {
+            reports.when(() -> Reports.find(any(), any(), any())).thenReturn(report);
+
+            controller.getReport(reportParams, response, request);
+        }
+
+        assertEquals(expectedDisposition, response.getHeader("Content-Disposition"));
+        assertEquals(expectedContentType, response.getContentType());
+    }
 }

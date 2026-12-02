@@ -23,12 +23,15 @@ import org.quartz.Trigger;
 import org.quartz.TriggerBuilder;
 
 import java.io.File;
+import java.util.Date;
 
 import static org.bahmni.reports.scheduler.ReportStatus.COMPLETED;
 import static org.bahmni.reports.scheduler.ReportStatus.ERROR;
 import static org.bahmni.reports.scheduler.ReportStatus.QUEUED;
 import static org.hamcrest.Matchers.is;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.fail;
 import static org.junit.Assert.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -154,5 +157,55 @@ public class ReportsSchedulerTest {
         // to a File, so not reading it proves no delete was attempted.
         verify(bahmniReportsProperties, never()).getReportsSaveDirectory();
         verify(scheduledReportRepository, times(1)).delete(scheduledReport);
+    }
+
+    @Test
+    public void shouldReturnCompletedReportForDownload() throws Exception {
+        File reportFile = reportsDirectory.newFile("file.pdf");
+        ScheduledReport scheduledReport = new ScheduledReport("id", "Sample Report", "UserName", "file.pdf",
+                new Date(), new Date(), COMPLETED, "application/pdf", new Date());
+        when(scheduledReportRepository.findScheduledReportById("id")).thenReturn(scheduledReport);
+        when(bahmniReportsProperties.getReportsSaveDirectory()).thenReturn(reportsDirectory.getRoot().getAbsolutePath());
+
+        CompletedReport completedReport = reportsScheduler.getCompletedReport("id");
+
+        assertEquals("id", completedReport.id());
+        assertEquals("file.pdf", completedReport.fileName());
+        assertEquals("application/pdf", completedReport.format());
+        assertEquals(reportFile.getAbsolutePath(), completedReport.filePath());
+    }
+
+    @Test(expected = ReportNotFoundException.class)
+    public void shouldRejectDownloadOfUnknownReport() {
+        when(scheduledReportRepository.findScheduledReportById("missing")).thenReturn(null);
+
+        reportsScheduler.getCompletedReport("missing");
+    }
+
+    // Regression test for BAH-5317: a Queued report has no file name yet, so the lookup must stop at the status check.
+    @Test
+    public void shouldRejectDownloadOfQueuedReportWithoutFileName() {
+        ScheduledReport scheduledReport = new ScheduledReport("id", "Sample Report", "UserName", null,
+                new Date(), new Date(), QUEUED, "application/pdf", new Date());
+        when(scheduledReportRepository.findScheduledReportById("id")).thenReturn(scheduledReport);
+
+        try {
+            reportsScheduler.getCompletedReport("id");
+            fail("Expected ReportNotReadyException");
+        } catch (ReportNotReadyException e) {
+            assertEquals("Report is not ready for download: Queued", e.getMessage());
+        }
+        verify(bahmniReportsProperties, never()).getReportsSaveDirectory();
+    }
+
+    // Regression test for BAH-5317: a Completed report whose file is gone must fail before any header is set.
+    @Test(expected = ReportFileMissingException.class)
+    public void shouldRejectCompletedReportWhoseFileIsMissing() {
+        ScheduledReport scheduledReport = new ScheduledReport("id", "Sample Report", "UserName", "missing.pdf",
+                new Date(), new Date(), COMPLETED, "application/pdf", new Date());
+        when(scheduledReportRepository.findScheduledReportById("id")).thenReturn(scheduledReport);
+        when(bahmniReportsProperties.getReportsSaveDirectory()).thenReturn(reportsDirectory.getRoot().getAbsolutePath());
+
+        reportsScheduler.getCompletedReport("id");
     }
 }
