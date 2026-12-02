@@ -1,23 +1,11 @@
 package org.bahmni.reports.web;
 
-import org.apache.commons.lang3.reflect.FieldUtils;
-import org.bahmni.reports.BahmniReportsProperties;
-import org.bahmni.reports.filter.JasperResponseConverter;
-import org.bahmni.reports.model.AllDatasources;
+import org.bahmni.reports.builder.MainReportControllerFixture;
 import org.bahmni.reports.model.Report;
 import org.bahmni.reports.model.Reports;
-import org.bahmni.reports.scheduler.ReportsScheduler;
-import org.bahmni.reports.web.security.OpenMRSAuthenticator;
-import org.bahmni.reports.web.security.Privilege;
-import org.bahmni.reports.web.security.Privileges;
-import org.bahmni.webclients.HttpClient;
 import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.mockito.Mock;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
-import org.mockito.junit.MockitoJUnitRunner;
-import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 import javax.servlet.http.Cookie;
@@ -35,54 +23,24 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@RunWith(MockitoJUnitRunner.class)
 public class MainReportControllerTest {
 
     private static final String SESSION_ID = "sessionId";
 
-    @Mock
-    private JasperResponseConverter converter;
-
-    @Mock
-    private BahmniReportsProperties bahmniReportsProperties;
-
-    @Mock
-    private AllDatasources allDatasources;
-
-    @Mock
-    private HttpClient httpClient;
-
-    @Mock
-    private ReportsScheduler reportsScheduler;
-
-    @Mock
-    private OpenMRSAuthenticator openMRSAuthenticator;
-
-    @Mock
-    private HttpServletRequest request;
-
-    private MainReportController controller;
+    private final MainReportControllerFixture fixture = new MainReportControllerFixture();
+    private final HttpServletRequest request = mock(HttpServletRequest.class);
 
     private void mockCookie() {
         Cookie cookie = new Cookie(REPORTING_COOKIE_NAME, SESSION_ID);
         when(request.getCookies()).thenReturn(new Cookie[]{cookie});
     }
 
-    private Privilege buildPrivilege(String name) throws IllegalAccessException {
-        Privilege privilege = new Privilege();
-        FieldUtils.writeField(privilege, "name", name, true);
-        return privilege;
-    }
-
     @Test
     public void shouldNotGenerateReportWhenUserLacksRequiredPrivilege() throws Exception {
-        controller = new MainReportController(converter, bahmniReportsProperties, allDatasources,
-                httpClient, reportsScheduler, openMRSAuthenticator);
+        MainReportController controller = fixture.buildController();
         mockCookie();
 
-        Privileges privileges = new Privileges();
-        privileges.add(buildPrivilege("SomeOtherPrivilege"));
-        when(openMRSAuthenticator.callOpenMRS(SESSION_ID)).thenReturn(ResponseEntity.ok(privileges));
+        fixture.givenUserHasPrivileges(SESSION_ID, "SomeOtherPrivilege");
 
         Report report = mock(Report.class);
         when(report.getRequiredPrivilege()).thenReturn("RequiredPrivilege");
@@ -97,20 +55,18 @@ public class MainReportControllerTest {
             controller.getReport(reportParams, response, request);
         }
 
-        assertEquals(HttpServletResponse.SC_BAD_REQUEST, response.getStatus());
+        assertEquals(HttpServletResponse.SC_FORBIDDEN, response.getStatus());
         assertEquals("Privileges is required to access report", response.getErrorMessage());
         assertEquals(0, response.getContentAsByteArray().length);
-        verify(converter, never()).applyHttpHeaders(any(), any(), any());
+        verify(fixture.converter, never()).applyHttpHeaders(any(), any(), any());
     }
 
     @Test
     public void shouldProceedToReportGenerationWhenUserHasRequiredPrivilege() throws Exception {
-        controller = new MainReportController(converter, bahmniReportsProperties, allDatasources,
-                httpClient, reportsScheduler, openMRSAuthenticator);
+        MainReportController controller = fixture.buildController();
         mockCookie();
 
-        Privileges privileges = new Privileges();
-        when(openMRSAuthenticator.callOpenMRS(SESSION_ID)).thenReturn(ResponseEntity.ok(privileges));
+        fixture.givenUserHasPrivileges(SESSION_ID);
 
         Report report = mock(Report.class);
         when(report.getRequiredPrivilege()).thenReturn(null);
@@ -131,7 +87,7 @@ public class MainReportControllerTest {
             verify(generators.constructed().get(0)).invoke();
         }
 
-        verify(converter).applyHttpHeaders(anyString(), any(HttpServletResponse.class), anyString());
+        verify(fixture.converter).applyHttpHeaders(anyString(), any(HttpServletResponse.class), anyString());
         assertEquals(HttpServletResponse.SC_OK, response.getStatus());
     }
 
