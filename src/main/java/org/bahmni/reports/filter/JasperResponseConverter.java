@@ -129,7 +129,7 @@ public class JasperResponseConverter {
      * that does not end with that extension is returned unchanged.
      */
     public static String stripFileExtension(String fileName, String responseType) {
-        return Strings.CS.removeEnd(fileName, getFileExtension(responseType));
+        return Strings.CI.removeEnd(fileName, getFileExtension(responseType));
     }
 
     /**
